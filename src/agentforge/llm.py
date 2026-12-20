@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 
 from dotenv import load_dotenv
 from openai import OpenAI
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 BASE_URL = "https://api.deepseek.com"
 
@@ -25,6 +25,14 @@ class LLMResponse:
     tool_calls: list[dict] = field(default_factory=list)
     input_tokens: int = 0
     output_tokens: int = 0
+
+
+class StructuredOutputError(ValueError):
+    """The model's reply did not match the schema. `usage` is still reported."""
+
+    def __init__(self, message: str, usage: "Usage"):
+        super().__init__(message)
+        self.usage = usage
 
 
 def _get_client():
@@ -95,7 +103,11 @@ def structured(
         tools=[tool],
         tool_choice={"type": "function", "function": {"name": name}},
     )
+    usage = _usage(response)
     calls = response.choices[0].message.tool_calls or []
     if not calls:
-        raise ValueError(f"model did not return a {name} tool call")
-    return schema.model_validate_json(calls[0].function.arguments), _usage(response)
+        raise StructuredOutputError(f"model did not return a {name} tool call", usage)
+    try:
+        return schema.model_validate_json(calls[0].function.arguments), usage
+    except ValidationError as exc:
+        raise StructuredOutputError(f"invalid {name}: {exc}", usage) from exc

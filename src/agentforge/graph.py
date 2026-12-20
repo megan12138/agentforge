@@ -12,6 +12,7 @@ from agentforge.harness import Budget, Trace, run_tool_loop
 
 MAX_REVISIONS = 2  # rounds are 0..MAX_REVISIONS, i.e. at most 3 rounds
 CODER_MAX_STEPS = 15
+PLANNER_ATTEMPTS = 3  # first try + 2 retries when the plan is not valid JSON
 
 PLANNER_SYSTEM = """\
 You plan bug fixes for a small Flask + JavaScript todo app. You do not write code.
@@ -45,6 +46,10 @@ class ForgeState(TypedDict, total=False):
     feedback: list[str]
     status: str  # running | passed | failed
     fail_reason: str | None
+
+
+class PlannerFailed(Exception):
+    """The planner returned an invalid plan on every attempt."""
 
 
 class UICheck(BaseModel):
@@ -148,13 +153,32 @@ def build_graph(ws: Path, trace: Trace, budget: Budget):
             {"role": "system", "content": PLANNER_SYSTEM},
             {"role": "user", "content": planner_prompt(state, files)},
         ]
-        budget.count_llm_call()
-        plan, usage = llm.structured(messages, Plan)
-        trace.log(
-            "llm_call",
-            {"input_tokens": usage.input_tokens, "output_tokens": usage.output_tokens},
-        )
-        return {"plan": plan.model_dump(), "ui_results": []}
+        for attempt in range(1, PLANNER_ATTEMPTS + 1):
+            budget.count_llm_call()
+            try:
+                plan, usage = llm.structured(messages, Plan)
+            except llm.StructuredOutputError as exc:
+                usage = exc.usage
+                trace.log(
+                    "llm_call",
+                    {
+                        "attempt": attempt,
+                        "input_tokens": usage.input_tokens,
+                        "output_tokens": usage.output_tokens,
+                        "error": str(exc)[:500],
+                    },
+                )
+                continue
+            trace.log(
+                "llm_call",
+                {
+                    "attempt": attempt,
+                    "input_tokens": usage.input_tokens,
+                    "output_tokens": usage.output_tokens,
+                },
+            )
+            return {"plan": plan.model_dump(), "ui_results": []}
+        raise PlannerFailed(f"no valid plan after {PLANNER_ATTEMPTS} attempts")
 
     def coder(state: ForgeState) -> dict:
         summary = run_tool_loop(

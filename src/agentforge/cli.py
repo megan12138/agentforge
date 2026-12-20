@@ -1,15 +1,19 @@
-"""Command-line entry point: `agentforge run <task_id> [--browser]`."""
+"""Command-line entry point: `agentforge run <task_id>` and `agentforge eval`."""
 
 import json
+import os
 from pathlib import Path
 
 import typer
+from dotenv import load_dotenv
 
-from agentforge import workspace
-from agentforge.graph import build_graph
+from agentforge import evaluate, report, workspace
+from agentforge.graph import PlannerFailed, build_graph
 from agentforge.harness import Budget, BudgetExceeded, Trace
 
 app = typer.Typer(add_completion=False, no_args_is_help=True)
+
+RUNS_DIR = workspace.REPO_ROOT / "runs"
 
 
 @app.callback()
@@ -17,27 +21,26 @@ def main() -> None:
     """AgentForge: multi-agent bug fixing on a small target app."""
 
 
-def next_run_dir(task_id: str, mode: str) -> Path:
-    runs = workspace.REPO_ROOT / "runs"
+def next_run_dir(runs_root: Path, task_id: str, mode: str) -> Path:
     n = 1
-    while (runs / f"{task_id}-{mode}-{n}").exists():
+    while (runs_root / f"{task_id}-{mode}-{n}").exists():
         n += 1
-    return runs / f"{task_id}-{mode}-{n}"
+    return runs_root / f"{task_id}-{mode}-{n}"
 
 
-@app.command()
-def run(
-    task_id: str,
-    browser: bool = typer.Option(
-        False, "--browser", help="Verify UI checks in a browser."
-    ),
-) -> None:
-    """Run the full graph on one task."""
+def run_task(
+    task_id: str, browser: bool, runs_root: Path = RUNS_DIR
+) -> tuple[Path, dict]:
+    """Run the full graph on one task, write patch.diff and report.md.
+
+    Returns (run_dir, summary) where summary is the run_end event data.
+    """
     issue_path = workspace.TASKS_DIR / task_id / "issue.md"
     if not issue_path.is_file():
         raise typer.BadParameter(f"unknown task: {task_id}")
+    issue = issue_path.read_text(encoding="utf-8")
 
-    run_dir = next_run_dir(task_id, "browser" if browser else "baseline")
+    run_dir = next_run_dir(runs_root, task_id, "browser" if browser else "baseline")
     ws = workspace.prepare(task_id, run_dir)
     trace = Trace(run_dir / "trace.jsonl")
     budget = Budget()
@@ -48,7 +51,7 @@ def run(
 
     state = {
         "task_id": task_id,
-        "issue": issue_path.read_text(encoding="utf-8"),
+        "issue": issue,
         "browser": browser,
         "round": 0,
         "feedback": [],
@@ -56,7 +59,7 @@ def run(
         "fail_reason": None,
     }
     graph = build_graph(ws, trace, budget)
-    budget_reason = None
+    error_detail = None
     try:
         for values in graph.stream(
             state, {"recursion_limit": 50}, stream_mode="values"
@@ -64,7 +67,10 @@ def run(
             state = values
     except BudgetExceeded as exc:
         state = {**state, "status": "failed", "fail_reason": "budget_exhausted"}
-        budget_reason = str(exc)
+        error_detail = str(exc)
+    except PlannerFailed as exc:
+        state = {**state, "status": "failed", "fail_reason": "planner_invalid_output"}
+        error_detail = str(exc)
 
     (run_dir / "patch.diff").write_text(workspace.diff(ws), encoding="utf-8")
     summary = {
@@ -74,12 +80,37 @@ def run(
         "llm_calls": budget.llm_calls,
         "seconds": round(budget.elapsed(), 1),
     }
-    if budget_reason:
-        summary["budget_reason"] = budget_reason
+    if error_detail:
+        summary["error"] = error_detail
     trace.node = None
     trace.log("run_end", summary)
+    report.write_report(run_dir, issue)
+    return run_dir, summary
 
-    final = {k: v for k, v in state.items() if k != "issue"}
-    typer.echo(json.dumps(final, indent=2, ensure_ascii=False))
+
+@app.command()
+def run(
+    task_id: str,
+    browser: bool = typer.Option(
+        False, "--browser", help="Verify UI checks in a browser."
+    ),
+) -> None:
+    """Run the full graph on one task."""
+    run_dir, summary = run_task(task_id, browser)
     typer.echo(json.dumps(summary))
-    typer.echo(f"run dir: {run_dir.relative_to(workspace.REPO_ROOT)}")
+    typer.echo(f"report: {(run_dir / 'report.md').relative_to(workspace.REPO_ROOT)}")
+
+
+@app.command("eval")
+def eval_command(
+    repeats: int = typer.Option(2, "--repeats", min=1, help="Runs per task."),
+    browser: bool = typer.Option(
+        False, "--browser", help="Verify UI checks in a browser."
+    ),
+) -> None:
+    """Run every task several times, judge each run with the hidden checks."""
+    load_dotenv()
+    model = os.environ.get("LLM_MODEL", "unknown")
+    path = evaluate.run_eval(repeats, browser, run_task, model)
+    typer.echo(path.read_text(encoding="utf-8"))
+    typer.echo(f"summary: {path.relative_to(workspace.REPO_ROOT)}")
