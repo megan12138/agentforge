@@ -1,8 +1,13 @@
 # Roadmap
 
-- **Browser verification with a computer-use agent** (in progress, v0.2.0): check the
-  Planner's UI checks in a real browser, using screenshots with numbered marks on
-  interactive elements.
+## Done
+
+- **Browser verification with a computer-use agent** (v0.2.0): the Planner's UI checks
+  are verified in a real browser, using screenshots with numbered marks on interactive
+  elements.
+
+## Next
+
 - **Docker sandbox**: run the workspace and the target app in a container instead of a
   local process.
 - **Human approval**: pause the graph for a person to approve risky actions, such as
