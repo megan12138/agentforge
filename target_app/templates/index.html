@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Todos</title>
+  <style>
+    body { font-family: sans-serif; max-width: 480px; margin: 40px auto; }
+    #error { color: #b00020; margin: 8px 0; }
+    #todo-list { list-style: none; padding: 0; }
+    #todo-list li { display: flex; gap: 8px; align-items: center; padding: 6px 0; }
+    #todo-list li.done .title { text-decoration: line-through; color: #888; }
+    .delete-btn { margin-left: auto; }
+  </style>
+</head>
+<body>
+  <h1>Todos</h1>
+  <form id="new-form">
+    <input id="new-title" type="text" placeholder="What needs to be done?" autocomplete="off">
+    <button id="add-btn" type="submit">Add</button>
+  </form>
+  <div id="error" hidden></div>
+  <ul id="todo-list"></ul>
+  <p><span id="count">0</span> items left</p>
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

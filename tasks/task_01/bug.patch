@@ -1,0 +1,17 @@
+diff --git a/app.py b/app.py
+index 055e6b2..0074c51 100644
+--- a/app.py
++++ b/app.py
+@@ -64,10 +64,9 @@ def create_app():
+ 
+     @app.delete("/api/todos/<int:todo_id>")
+     def delete_todo(todo_id):
+-        todo = find(todo_id)
+-        if todo is None:
++        if todo_id >= len(todos):
+             return jsonify(error="Todo not found"), 404
+-        todos.remove(todo)
++        todos.pop(todo_id)
+         return "", 204
+ 
+     return app

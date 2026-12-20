@@ -1,0 +1,31 @@
+diff --git a/app.py b/app.py
+index 055e6b2..7130919 100644
+--- a/app.py
++++ b/app.py
+@@ -50,8 +50,7 @@ def create_app():
+     def create_todo():
+         data = request.get_json(silent=True) or {}
+         title = str(data.get("title") or "").strip()
+-        if not title:
+-            return jsonify(error="Title cannot be empty"), 400
++        assert title, "Title cannot be empty"
+         return jsonify(add(title)), 201
+ 
+     @app.patch("/api/todos/<int:todo_id>")
+diff --git a/static/app.js b/static/app.js
+index 91c9a34..e6b4349 100644
+--- a/static/app.js
++++ b/static/app.js
+@@ -55,11 +55,7 @@ async function addTodo() {
+     headers: { "Content-Type": "application/json" },
+     body: JSON.stringify({ title: input.value }),
+   });
+-  if (!res.ok) {
+-    const data = await res.json().catch(() => ({}));
+-    showError(data.error || "Something went wrong");
+-    return;
+-  }
++  if (!res.ok) return;
+   showError("");
+   input.value = "";
+   await loadTodos();
