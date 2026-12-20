@@ -1,6 +1,7 @@
 """Browser control with Set-of-Marks screenshots, and the CUA loop for one UI check."""
 
 import base64
+import hashlib
 import socket
 import subprocess
 import sys
@@ -239,7 +240,7 @@ def run_ui_check(
     screenshots: list[str] = []
     history: list[str] = []
     previous_shot = None
-    last_move, repeats = None, 0
+    last_move, last_page, repeats = None, None, 0
 
     def result(status: str, evidence: str) -> dict:
         return {
@@ -252,6 +253,7 @@ def run_ui_check(
     with AppServer(ws) as server, Browser(server.base_url, shots_dir) as browser:
         for step in range(max_steps):
             shot, marks = browser.snapshot(step)
+            page = hashlib.sha256(shot.read_bytes()).hexdigest()
             screenshots.append(str(shot.relative_to(shots_root)))
             text = (
                 f"Check goal: {check['goal']}\n"
@@ -313,8 +315,10 @@ def run_ui_check(
                 )
 
             move = (action.action, action.mark, action.text, action.key)
-            repeats = repeats + 1 if move == last_move else 1
-            last_move = move
+            # Stuck = the same action again although the last one left the page unchanged.
+            # (After a re-render the same mark number can be a different element.)
+            repeats = repeats + 1 if move == last_move and page == last_page else 1
+            last_move, last_page = move, page
             if repeats >= STUCK_REPEATS:
                 return result(
                     "failed", f"stuck: repeated {_describe(action)} {repeats} times"

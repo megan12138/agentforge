@@ -20,6 +20,8 @@ Return: a one-sentence summary, the files most likely involved, concrete steps,
 and ui_checks. Add a ui_check only when the issue concerns something a user sees
 or does in the browser; each check needs a concrete, observable success criterion.
 Never plan to modify, add or delete tests; plan changes to source files only.
+Give at most 3 ui_checks. Each must start from the app's initial page and data and
+be decidable within a few actions; do not assume todos the issue does not mention.
 If feedback from a previous round is given, change the plan to address every item
 in it; do not repeat an approach that already failed."""
 
