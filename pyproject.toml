@@ -1,7 +1,7 @@
 [project]
 name = "agentforge"
 version = "0.1.0"
-description = "Add your description here"
+description = "LangGraph multi-agent bug fixing with a permissioned harness, budgets and JSONL traces"
 readme = "README.md"
 authors = [
     { name = "mingjia qian", email = "mjqian040110@gmail.com" }
