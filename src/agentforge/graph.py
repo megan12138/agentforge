@@ -7,8 +7,8 @@ from typing import TypedDict
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, Field
 
-from agentforge import llm, tools, workspace
-from agentforge.harness import Budget, Trace, run_tool_loop
+from agentforge import browser, llm, tools, workspace
+from agentforge.harness import Budget, BudgetExceeded, Trace, run_tool_loop
 
 MAX_REVISIONS = 2  # rounds are 0..MAX_REVISIONS, i.e. at most 3 rounds
 CODER_MAX_STEPS = 15
@@ -196,19 +196,28 @@ def build_graph(ws: Path, trace: Trace, budget: Budget):
         return {"test_result": workspace.run_tests(ws)}
 
     def browser_verify(state: ForgeState) -> dict:
-        # Placeholder until day 2: every ui_check is reported as not_run.
-        checks = state.get("plan", {}).get("ui_checks", [])
-        return {
-            "ui_results": [
-                {
-                    "goal": c["goal"],
-                    "status": "not_run",
-                    "evidence": "",
+        # One fresh app process and browser page per ui_check (see browser.run_ui_check).
+        run_dir = ws.parent
+        results = []
+        for i, check in enumerate(state.get("plan", {}).get("ui_checks", []), start=1):
+            shots_dir = (
+                run_dir / "screenshots" / f"round{state.get('round', 0)}_check{i}"
+            )
+            try:
+                result = browser.run_ui_check(
+                    ws, check, shots_dir, trace, budget, shots_root=run_dir
+                )
+            except BudgetExceeded:
+                raise
+            except Exception as exc:  # noqa: BLE001 - e.g. the app no longer starts
+                result = {
+                    "goal": check["goal"],
+                    "status": "failed",
+                    "evidence": f"verifier error: {exc}",
                     "screenshots": [],
                 }
-                for c in checks
-            ]
-        }
+            results.append(result)
+        return {"ui_results": results}
 
     def evaluator(state: ForgeState) -> dict:
         return evaluate(state)
