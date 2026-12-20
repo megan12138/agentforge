@@ -1,12 +1,14 @@
-"""Command-line entry point: `agentforge run <task_id>` and `agentforge eval`."""
+"""Command-line entry point: `agentforge run`, `agentforge eval` and `agentforge verify`."""
 
 import json
 import os
 from pathlib import Path
+from typing import Annotated
 
 import typer
 from dotenv import load_dotenv
 
+from agentforge import browser as cua
 from agentforge import evaluate, report, workspace
 from agentforge.graph import PlannerFailed, build_graph
 from agentforge.harness import Budget, BudgetExceeded, Trace
@@ -114,3 +116,40 @@ def eval_command(
     path = evaluate.run_eval(repeats, browser, run_task, model)
     typer.echo(path.read_text(encoding="utf-8"))
     typer.echo(f"summary: {path.relative_to(workspace.REPO_ROOT)}")
+
+
+@app.command()
+def verify(
+    app_dir: Annotated[
+        Path, typer.Option("--app", help="Directory containing app.py.")
+    ],
+    goal: Annotated[
+        str, typer.Option("--goal", help="What the user should be able to do.")
+    ],
+    criteria: Annotated[
+        str, typer.Option("--criteria", help="Observable success criterion.")
+    ],
+) -> None:
+    """Debug command: verify one UI check in a browser, outside the graph."""
+    if not (app_dir / "app.py").is_file():
+        raise typer.BadParameter(f"no app.py in {app_dir}")
+    n = 1
+    while (RUNS_DIR / f"verify-{n}").exists():
+        n += 1
+    run_dir = RUNS_DIR / f"verify-{n}"
+    trace = Trace(run_dir / "trace.jsonl")
+    trace.node = "browser_verify"
+    trace.round = 0
+    budget = Budget()
+    check = {"goal": goal, "criteria": criteria}
+    result = cua.run_ui_check(
+        app_dir.resolve(),
+        check,
+        run_dir / "screenshots",
+        trace,
+        budget,
+        shots_root=run_dir,
+    )
+    typer.echo(json.dumps(result, indent=2, ensure_ascii=False))
+    typer.echo(f"llm calls: {budget.llm_calls}, seconds: {round(budget.elapsed(), 1)}")
+    typer.echo(f"run dir: {run_dir.relative_to(workspace.REPO_ROOT)}")
