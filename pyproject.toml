@@ -19,7 +19,7 @@ dependencies = [
 ]
 
 [project.scripts]
-agentforge = "agentforge:main"
+agentforge = "agentforge.cli:app"
 
 [build-system]
 requires = ["uv_build>=0.10.9,<0.11.0"]
@@ -30,3 +30,6 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.8",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "target_app/tests"]
